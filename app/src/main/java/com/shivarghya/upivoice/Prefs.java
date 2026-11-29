@@ -25,6 +25,8 @@ final class Prefs {
     static boolean repeat(Context c) { return sp(c).getBoolean("repeat", false); }
     static boolean langOk(Context c) { return sp(c).getBoolean("lang_ok", true); }
     static boolean scamAlerts(Context c) { return sp(c).getBoolean("scam_alerts", true); }
+    /** Vibrate + full-screen green ✓ when the bank's SMS confirms a credit. */
+    static boolean confirmPop(Context c) { return sp(c).getBoolean("confirm_pop", true); }
     static boolean scamVoice(Context c) { return sp(c).getBoolean("scam_voice", true); }
     static boolean voiceOffline(Context c) { return sp(c).getBoolean("voice_offline", true); }
 

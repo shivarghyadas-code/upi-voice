@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
     private static final int GREEN = 0xFF1B8A5A, RED = 0xFFC62828;
 
     private LinearLayout root;
+    private TextView stPopup;
     private TextView crashView;
     private Button crashBtn;
     private TextView stNotif, stSms, stBattery, stListening, stVoice, logView, appsView, diagView, checkResult;
@@ -86,6 +87,7 @@ public class MainActivity extends Activity {
         stNotif = row("Turn on", v -> openNotificationAccess());
         stSms = row("Allow", v -> requestSms());
         stBattery = row("Fix", v -> openBatteryOptimization());
+        stPopup = row("Allow", v -> openOverlayPermission());
         stListening = text("", 14);
         stListening.setPadding(0, dp(6), 0, 0);
         root.addView(stListening);
@@ -161,6 +163,12 @@ public class MainActivity extends Activity {
             Announcer.get(this).settingsChanged();
         }));
         root.addView(toggle("Say it twice", Prefs.repeat(this), on -> Prefs.putBool(this, "repeat", on)));
+        root.addView(toggle("Vibrate + green ✓ when the bank confirms money", Prefs.confirmPop(this),
+                on -> Prefs.putBool(this, "confirm_pop", on)));
+        root.addView(button("▶  Test green ✓", v -> {
+            BankConfirm.credited(this, 50000, "TEST");
+            root.postDelayed(this::refresh, 500);
+        }));
 
         Button test = button("▶  Test: ₹500 received", v -> {
             Announcer.get(this).test(50000);
@@ -235,6 +243,7 @@ public class MainActivity extends Activity {
         status(stNotif, notif, "Notification access (GPay, PhonePe, Paytm…)");
         status(stSms, sms, "Bank SMS — works offline (most reliable)");
         status(stBattery, battery, "Battery: unrestricted");
+        status(stPopup, BankConfirm.canPopUp(this), "Green ✓ pop-up over other apps");
 
         if (!notif && !sms) {
             stListening.setText("⚠ Not listening yet — finish the setup above.");
@@ -328,6 +337,14 @@ public class MainActivity extends Activity {
                 .putExtra("package_name", getPackageName())
                 .putExtra("package_label", getString(R.string.app_name));
         if (!open(i)) openAppDetails();
+    }
+
+    /** "Display over other apps" — lets the green ✓ appear over whatever app is open. */
+    private void openOverlayPermission() {
+        if (!open(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))))
+            openAppDetails();
+        if (isXiaomi()) Toast.makeText(this, "Also allow \"Display pop-up windows while running in background\" "
+                + "in App permissions", Toast.LENGTH_LONG).show();
     }
 
     private void openMiuiPermissions() {

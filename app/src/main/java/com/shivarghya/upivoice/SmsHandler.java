@@ -44,6 +44,8 @@ final class SmsHandler {
         e.paise = paise > 0 ? paise : Math.max(0, CreditParser.amountOnly(body));
 
         if (paise > 0) {
+            // The bank itself confirmed it: vibrate + full-screen green ✓ (once per SMS).
+            BankConfirm.credited(c, paise, norm);
             if (Prefs.enabled(c)) {
                 boolean spoken = Announcer.get(c).offer(Sources.SMS, paise, onDone, "sms:" + sentTs + ":" + paise);
                 e.status = spoken ? "ANNOUNCED" : "DUPLICATE";
