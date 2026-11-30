@@ -99,8 +99,11 @@ public class PaymentListenerService extends NotificationListenerService {
         long paise = Decide.credit(this, pkg, text);
         String label = Sources.label(this, source);
         if (paise > 0) {
-            Payer.remember(paise, Payer.from(text), System.currentTimeMillis());   // name for the green ✓
-            boolean spoken = Announcer.get(this).offer(source, paise, null, "n:" + key, Payer.from(text));
+            // Name as saved in the phone's contacts (what Google Pay shows), never the bank's legal name.
+            String shown = PayerNames.forAlert(this, Payer.from(text));
+            Payer.remember(paise, shown, System.currentTimeMillis());               // name for the green ✓
+            boolean spoken = Announcer.get(this).offer(source, paise, null, "n:" + key,
+                    PayerNames.forMatching(this, shown));
             Prefs.diag(this, label, text, spoken ? "ANNOUNCED " + Speech.formatRupees(paise)
                     : "duplicate of " + Speech.formatRupees(paise) + " already spoken");
         } else {

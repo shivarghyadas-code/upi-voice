@@ -33,7 +33,8 @@ public class MainActivity extends Activity {
     private static final int GREEN = 0xFF1B8A5A, RED = 0xFFC62828;
 
     private LinearLayout root;
-    private TextView stPopup;
+    private TextView stPopup, stContacts;
+    private static final int REQ_CONTACTS = 12;
     private TextView crashView;
     private Button crashBtn;
     private TextView stNotif, stSms, stBattery, stListening, stVoice, logView, appsView, diagView, checkResult;
@@ -88,6 +89,7 @@ public class MainActivity extends Activity {
         stSms = row("Allow", v -> requestSms());
         stBattery = row("Fix", v -> openBatteryOptimization());
         stPopup = row("Allow", v -> openOverlayPermission());
+        stContacts = row("Allow", v -> requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, REQ_CONTACTS));
         stListening = text("", 14);
         stListening.setPadding(0, dp(6), 0, 0);
         root.addView(stListening);
@@ -244,6 +246,7 @@ public class MainActivity extends Activity {
         status(stSms, sms, "Bank SMS — works offline (most reliable)");
         status(stBattery, battery, "Battery: unrestricted");
         status(stPopup, BankConfirm.canPopUp(this), "Green ✓ pop-up over other apps");
+        status(stContacts, PayerNames.allowed(this), "Show names as saved in Contacts");
 
         if (!notif && !sms) {
             stListening.setText("⚠ Not listening yet — finish the setup above.");
