@@ -96,6 +96,18 @@ else
 fi
 
 say ""
+say "== Payment while ANOTHER app is open: green screen drawn on top"
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard 2> /dev/null
+adb shell am start -W -a android.settings.SETTINGS > /dev/null      # some other app in front
+sleep 2
+adb logcat -c
+adb shell "am broadcast -n $PKG/.TestHook -a sms --es sender VM-SBIUPI --es body 'Dear SBI User, your A/c X1234-credited by Rs.2 on 30Nov26 transfer from SHIVARGHYA DAS Ref No 633012345700 -SBI' --el sent $((T + 14000))" > /dev/null
+sleep 2
+HOW=$(adb logcat -d -s UPIVoiceConfirm:I | grep -o "shown.*" | head -1)
+if [ -n "$HOW" ]; then ok "17. Green screen with another app open — $HOW"; else bad "17. No green screen with another app open"; fi
+
+say ""
 say "== Every screen opens without crashing"
 for cls in QrActivity HistoryActivity BankSmsActivity SafetyActivity PaymentCheckActivity PayActivity; do
   adb shell am start -W -n $PKG/.MainActivity > /dev/null

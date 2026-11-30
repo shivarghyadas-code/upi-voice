@@ -11,6 +11,13 @@ import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.Settings;
+import android.app.KeyguardManager;
+import android.graphics.PixelFormat;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.view.View;
+import android.view.WindowManager;
 
 /**
  * "Money is surely in the bank account": called only when the BANK's own SMS confirms a credit
@@ -35,8 +42,12 @@ final class BankConfirm {
     }
 
     /**
-     * Shows the green ✓ ONCE, in ONE place: the UPI QR screen if it is open, otherwise a
-     * full-screen pop-up, otherwise (pop-ups not allowed) a full-screen notification.
+     * Shows the green ✓ ONCE, in ONE place:
+     *  1. UPI QR screen open → the green screen opens right there;
+     *  2. phone unlocked → drawn ON TOP of whatever app is open ("Display over other apps").
+     *     MIUI blocks background apps from opening screens, but not this;
+     *  3. phone locked (or that permission off) → full-screen alert that wakes the phone and shows
+     *     the same green screen over the lock screen.
      */
     static void credited(Context c, long paise, String bank, String name, String id) {
         if (!firstTime(id)) return;
@@ -44,21 +55,86 @@ final class BankConfirm {
         if (qr != null) qr.bankConfirmed(paise);   // QR screen open: ready for the next customer
         if (!Prefs.confirmPop(c)) return;
         vibrate(c);
+        long now = System.currentTimeMillis();
+        KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
+        boolean locked = km != null && km.isKeyguardLocked();
+        int nid = (int) (now & 0x7FFFFFFF);
         Intent show = new Intent(c, ConfirmActivity.class)
                 .putExtra("paise", paise)
                 .putExtra("bank", bank)
                 .putExtra("name", name)
-                .putExtra("time", System.currentTimeMillis())
+                .putExtra("time", now)
+                .putExtra("notif_id", nid)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        // The same full green screen everywhere. With the QR screen open our app is in front,
-        // so Android always allows it; otherwise it needs "Display over other apps".
-        if (qr != null || Settings.canDrawOverlays(c)) {
+
+        if (qr != null && !locked) {
             try {
                 c.startActivity(show);
+                log(c, "shown over the UPI QR screen");
                 return;
             } catch (RuntimeException ignored) {}
         }
-        notify(c, paise, bank, name, show);
+        if (!locked && Settings.canDrawOverlays(c) && showOnTop(c, paise, name, bank, now)) {
+            log(c, "shown on top of the open app");
+            return;
+        }
+        // Locked phone, or "Display over other apps" is off: full-screen alert (+ direct try).
+        notify(c, nid, paise, bank, name, show);
+        try { c.startActivity(show); } catch (RuntimeException ignored) {}
+        log(c, locked ? "shown as full-screen alert (phone locked)"
+                : "shown as alert — allow \"Display over other apps\" for the full green screen");
+    }
+
+    private static void log(Context c, String how) {
+        android.util.Log.i("UPIVoiceConfirm", how);
+        Prefs.diag(c, "Green ✓", null, how);
+    }
+
+    // ------------------------------------------------------------------ drawn on top of other apps
+
+    private static View onTop;
+    private static final Handler main = new Handler(Looper.getMainLooper());
+
+    @SuppressWarnings("deprecation")
+    private static boolean showOnTop(Context c, long paise, String name, String bank, long time) {
+        Context app = c.getApplicationContext();
+        WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
+        if (wm == null) return false;
+        removeOnTop(wm);
+        final View[] holder = new View[1];
+        final Runnable close = () -> {
+            if (holder[0] != null && onTop == holder[0]) removeOnTop(wm);
+        };
+        View v = ConfirmView.build(app, paise, name, bank, time, close);
+        holder[0] = v;
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                PixelFormat.OPAQUE);
+        lp.setTitle("UPIVoiceConfirm");
+        try {
+            wm.addView(v, lp);
+        } catch (RuntimeException e) {
+            return false;
+        }
+        onTop = v;
+        main.postDelayed(close, 4_000);
+        // Light up the screen if it had gone dark (phone without a screen lock).
+        try {
+            PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
+            PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                    | PowerManager.ACQUIRE_CAUSES_WAKEUP, "UpiVoice:green");
+            wl.acquire(4_500);
+        } catch (RuntimeException ignored) {}
+        return true;
+    }
+
+    private static void removeOnTop(WindowManager wm) {
+        if (onTop == null) return;
+        try { wm.removeView(onTop); } catch (RuntimeException ignored) {}
+        onTop = null;
     }
 
     @SuppressWarnings("deprecation")
@@ -73,7 +149,7 @@ final class BankConfirm {
         } catch (RuntimeException ignored) {}
     }
 
-    private static void notify(Context c, long paise, String bank, String name, Intent show) {
+    private static void notify(Context c, int id, long paise, String bank, String name, Intent show) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         if (nm.getNotificationChannel(CHANNEL) == null) {
@@ -84,7 +160,6 @@ final class BankConfirm {
             ch.setSound(null, null);            // the voice announcement is the sound
             nm.createNotificationChannel(ch);
         }
-        int id = (int) (System.currentTimeMillis() & 0x7FFFFFFF);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         PendingIntent pi = PendingIntent.getActivity(c, id, show, flags);
         String amt = Speech.formatRupees(paise);
@@ -96,7 +171,7 @@ final class BankConfirm {
                         + (bank == null || bank.isEmpty() ? "" : " · " + bank))
                 .setCategory(Notification.CATEGORY_STATUS)
                 .setAutoCancel(true)
-                .setTimeoutAfter(4_000L)
+                .setTimeoutAfter(15_000L)
                 .setContentIntent(pi)
                 .setFullScreenIntent(pi, true);
         try { nm.notify(id, b.build()); } catch (RuntimeException ignored) {}
@@ -104,7 +179,6 @@ final class BankConfirm {
 
     /** True if the green ✓ can pop up over other apps (otherwise only a notification appears). */
     static boolean canPopUp(Context c) {
-        return Settings.canDrawOverlays(c) && (Build.VERSION.SDK_INT < 34
-                || ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).canUseFullScreenIntent());
+        return Settings.canDrawOverlays(c);
     }
 }

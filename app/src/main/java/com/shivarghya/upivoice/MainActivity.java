@@ -352,8 +352,8 @@ public class MainActivity extends Activity {
     private void openOverlayPermission() {
         if (!open(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))))
             openAppDetails();
-        if (isXiaomi()) Toast.makeText(this, "Also allow \"Display pop-up windows while running in background\" "
-                + "in App permissions", Toast.LENGTH_LONG).show();
+        if (isXiaomi()) Toast.makeText(this, "Turn ON \"Display pop-up windows\". Then in App permissions → Other "
+                + "permissions also allow \"Show on Lock screen\" (green ✓ when the phone is locked)", Toast.LENGTH_LONG).show();
     }
 
     private void openMiuiPermissions() {
