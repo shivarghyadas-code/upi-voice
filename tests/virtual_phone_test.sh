@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Automatic test of UPI Voice on a virtual Android phone (run by .github/workflows/test.yml).
+# Uses the TEST COPY (debug build) which has a hook to feed fake bank SMS / payment alerts /
+# chats into the same code the real app uses, then checks what the app recorded.
+set -u
+PKG=com.shivarghya.upivoice
+APK=app/build/outputs/apk/debug/app-debug.apk
+REPORT=test-report.txt
+PASS=0
+FAIL=0
+: > "$REPORT"
+
+say()  { echo "$1" | tee -a "$REPORT"; }
+ok()   { say "PASS  $1"; PASS=$((PASS + 1)); }
+bad()  { say "FAIL  $1"; FAIL=$((FAIL + 1)); }
+hook() { adb shell "am broadcast -n $PKG/.TestHook $1" > /dev/null; sleep 2; }
+hist() { adb shell "run-as $PKG cat files/history.tsv" 2> /dev/null; }
+prefs() { adb shell "run-as $PKG cat shared_prefs/upivoice.xml" 2> /dev/null; }
+count() { hist | awk -F'\t' -v p="$1" '$2 == p' | wc -l | tr -d ' '; }
+expect() {  # paise, expected count, description
+  local n; n=$(count "$1")
+  if [ "$n" = "$2" ]; then ok "$3  (₹$(($1 / 100)) recorded $n×)"; else bad "$3  — expected $2, got $n"; fi
+}
+T=$(( $(date +%s) * 1000 ))
+
+say "== Installing the test copy"
+adb install -r -g "$APK" | tail -1 | tee -a "$REPORT"
+adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
+adb logcat -c
+adb shell am start -W -n $PKG/.MainActivity > /dev/null
+sleep 4
+
+say ""
+say "== Bank SMS"
+hook "-a sms --es sender VM-SBIUPI --es body 'Dear SBI User, your A/c X1234-credited by Rs.500 on 30Nov26 transfer from RAHUL KUMAR Ref No 633012345678 -SBI' --el sent $((T + 1000))"
+expect 50000 1 "1. SBI credit ₹500 is announced"
+hook "-a sms --es sender VM-SBIUPI --es body 'Dear SBI User, your A/c X1234-credited by Rs.500 on 30Nov26 transfer from RAHUL KUMAR Ref No 633012345678 -SBI' --el sent $((T + 1000))"
+expect 50000 1 "2. The same SMS seen twice is announced once"
+hook "-a sms --es sender VM-SBIUPI --es body 'Dear SBI User, your A/c X1234-credited by Rs.500 on 30Nov26 transfer from RAHUL KUMAR Ref No 633012345679 -SBI' --el sent $((T + 2000))"
+expect 50000 2 "3. A second ₹500 payment is announced again"
+hook "-a sms --es sender VM-SBIUPI --es body 'Dear UPI user A/C X1234 debited by 300.0 on date 30Nov26 trf to GROCERY Refno 633012345680 -SBI' --el sent $((T + 3000))"
+expect 30000 0 "4. A debit (money out) is NOT announced"
+hook "-a sms --es sender +919876543210 --es body 'Rs.5000 credited to your account. Please check. -SBI' --el sent $((T + 4000))"
+expect 500000 0 "5. Fake credit SMS from a phone number is NOT announced"
+if prefs | grep -q "FAKE CREDIT"; then ok "6. Fake credit SMS raises a scam warning"; else bad "6. Fake credit SMS raises a scam warning"; fi
+hook "-a sms --es sender AD-HDFCBK --es body 'Your OTP is 482913 for txn of Rs 999.00. Do not share it with anyone.' --el sent $((T + 5000))"
+expect 99900 0 "7. An OTP SMS is NOT announced"
+for k in 1 2 3; do
+  hook "-a sms --es sender AD-PNBSMS --es body 'Ac XXXXXXXX1234 Credited with Rs.100.00, 30-11-2026 thru UPI:63301234567$k. Aval Bal Rs.1234.00 CR. -PNB' --el sent $((T + 6000 + k))"
+done
+expect 10000 3 "8. Three ₹100 PNB credits (no names) are all announced"
+
+say ""
+say "== Google Pay alert + bank SMS"
+GPAY=com.google.android.apps.nbu.paisa.user
+hook "-a alert --es pkg $GPAY --es text 'Amit Das
+Paid you ₹50' --el when $((T + 7000))"
+expect 5000 1 "9. Google Pay alert ₹50 is announced"
+hook "-a sms --es sender VM-SBIUPI --es body 'Dear SBI User, your A/c X1234-credited by Rs.50 on 30Nov26 transfer from AMIT DAS Ref No 633012345690 -SBI' --el sent $((T + 8000))"
+expect 5000 1 "10. Its bank SMS is NOT announced a second time"
+hook "-a alert --es pkg $GPAY --es text 'Rahul Kumar
+Paid you ₹70' --el when $((T + 9000))"
+hook "-a sms --es sender VM-SBIUPI --es body 'Dear SBI User, your A/c X1234-credited by Rs.70 on 30Nov26 transfer from SHILPA ROY Ref No 633012345691 -SBI' --el sent $((T + 10000))"
+expect 7000 2 "11. Two customers paying ₹70 (alert from one, SMS from other) are both announced"
+hook "-a alert --es pkg $GPAY --es text 'Rahul Kumar
+Paid you ₹20' --el when $((T + 11000))"
+hook "-a alert --es pkg $GPAY --es text 'Rahul Kumar
+Paid you ₹20' --el when $((T + 12000))"
+expect 2000 2 "12. Same person paying ₹20 twice (identical alerts) is announced twice"
+
+say ""
+say "== Scam message"
+hook "-a chat --es pkg com.whatsapp --es text 'RTO Traffic Challan.apk'"
+if prefs | grep -q "APP FILE"; then ok "13. WhatsApp .apk file raises a scam warning"; else bad "13. WhatsApp .apk file raises a scam warning"; fi
+
+say ""
+say "== Every screen opens without crashing"
+for cls in QrActivity HistoryActivity BankSmsActivity SafetyActivity PaymentCheckActivity PayActivity; do
+  adb shell am start -W -n $PKG/.MainActivity > /dev/null
+  sleep 1
+  hook "-a open --es cls $cls"
+  sleep 2
+done
+adb shell am start -W -n $PKG/.MainActivity > /dev/null
+sleep 2
+CRASHES=$(adb logcat -d -b crash 2> /dev/null | grep -c "$PKG")
+if [ "$CRASHES" = "0" ] && ! prefs | grep -q 'name="crash"'; then
+  ok "14. No crashes (all screens + all tests)"
+else
+  bad "14. App crashed — details:"
+  adb logcat -d -b crash | grep -A25 "$PKG" | head -60 | tee -a "$REPORT"
+  prefs | grep -A3 'name="crash"' | head -20 | tee -a "$REPORT"
+fi
+
+say ""
+say "== RESULT: $PASS passed, $FAIL failed"
+say "-- what the app recorded (history):"
+hist | tee -a "$REPORT"
+[ "$FAIL" = "0" ]

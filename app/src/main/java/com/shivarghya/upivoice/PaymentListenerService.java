@@ -28,10 +28,14 @@ public class PaymentListenerService extends NotificationListenerService {
         Notification n = sbn.getNotification();
         if (n == null || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0 || !Prefs.scamAlerts(this)) return;
         CharSequence title = n.extras == null ? null : n.extras.getCharSequence(Notification.EXTRA_TITLE);
-        String text = Sources.text(n);
-        boolean sms = Sources.isSmsApp(this, pkg);
+        scanChatText(this, pkg, title == null ? null : title.toString(), Sources.text(n));
+    }
+
+    /** Scam check for a chat / SMS-app message. (Also used by the automatic tests.) */
+    static void scanChatText(android.content.Context c, String pkg, String title, String text) {
+        boolean sms = Sources.isSmsApp(c, pkg);
         ScamText.Result r = ScamText.check(text, sms ? ScamText.From.PHONE_SMS : ScamText.From.CHAT);
-        if (r != null) ScamAlert.message(this, r, Sources.label(this, pkg) + (title == null ? "" : " · " + title), text);
+        if (r != null) ScamAlert.message(c, r, Sources.label(c, pkg) + (title == null ? "" : " · " + title), text);
     }
 
     @Override
@@ -94,33 +98,37 @@ public class PaymentListenerService extends NotificationListenerService {
         // Same person paying the same amount again can give an IDENTICAL alert text, so include the
         // time the app stamped on the notification: a re-shown old alert keeps it, a new payment doesn't.
         String key = sbn.getKey() + '|' + n.when + '|' + text.hashCode();
-        if (alreadySeen(key)) return;
+        if (alreadySeen(this, key)) return;
+        handleAlert(this, pkg, source, text, key);
+    }
 
-        long paise = Decide.credit(this, pkg, text);
-        String label = Sources.label(this, source);
+    /** A payment-app alert's text → announce if it's money received. (Also used by the automatic tests.) */
+    static void handleAlert(android.content.Context c, String pkg, String source, String text, String key) {
+        long paise = Decide.credit(c, pkg, text);
+        String label = Sources.label(c, source);
         if (paise > 0) {
             // Name as saved in the phone's contacts (what Google Pay shows), never the bank's legal name.
-            String shown = PayerNames.forAlert(this, Payer.from(text));
+            String shown = PayerNames.forAlert(c, Payer.from(text));
             Payer.remember(paise, shown, System.currentTimeMillis());               // name for the green ✓
-            boolean spoken = Announcer.get(this).offer(source, paise, null, "n:" + key,
-                    PayerNames.forMatching(this, shown));
-            Prefs.diag(this, label, text, spoken ? "ANNOUNCED " + Speech.formatRupees(paise)
+            boolean spoken = Announcer.get(c).offer(source, paise, null, "n:" + key,
+                    PayerNames.forMatching(c, shown));
+            Prefs.diag(c, label, text, spoken ? "ANNOUNCED " + Speech.formatRupees(paise)
                     : "duplicate of " + Speech.formatRupees(paise) + " already spoken");
         } else {
-            Prefs.diag(this, label, text, "not an incoming payment");
+            Prefs.diag(c, label, text, "not an incoming payment");
         }
     }
 
     /** Remembers handled notifications across app restarts (apps often re-post/update the same one). */
-    private boolean alreadySeen(String key) {
+    private static boolean alreadySeen(android.content.Context c, String key) {
         String k = key.replace('\n', ' ');
-        String stored = Prefs.sp(this).getString("seen", "");
+        String stored = Prefs.sp(c).getString("seen", "");
         LinkedHashSet<String> set = new LinkedHashSet<>();
         for (String s : stored.split("\n")) if (!s.isEmpty()) set.add(s);
         if (set.contains(k)) return true;
         set.add(k);
         while (set.size() > 80) set.remove(set.iterator().next());
-        Prefs.putString(this, "seen", String.join("\n", set));
+        Prefs.putString(c, "seen", String.join("\n", set));
         return false;
     }
 
