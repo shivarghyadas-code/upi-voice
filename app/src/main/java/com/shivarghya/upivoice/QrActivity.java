@@ -85,19 +85,20 @@ public class QrActivity extends Activity implements PaymentBus.Listener {
 
     @Override
     public void onPayment(long paise, String source) {
+        // With "green ✓ when the bank confirms" on, the full green screen (amount, name, bank, time)
+        // appears once when the bank SMS arrives — not this small flash for the earlier app alert.
+        if (Prefs.confirmPop(this)) return;
         flashed.put(paise, System.currentTimeMillis());
         flash(paise, Payer.recall(paise, System.currentTimeMillis()),
                 Sources.SMS.equals(source) ? "credited to bank account" : "received");
     }
 
-    /** Bank SMS confirmed this credit. If it was already flashed (from the UPI-app alert), don't flash again. */
-    void bankConfirmed(long paise, String name) {
-        Long t = flashed.get(paise);
-        if (t != null && System.currentTimeMillis() - t < 10 * 60_000L) {
-            flashed.remove(paise);              // this payment is done; a new one of the same amount will flash
-            return;
+    /** Bank SMS confirmed this credit (the full green screen is shown on top): clear the asked amount. */
+    void bankConfirmed(long paise) {
+        if (expected > 0 && paise == expected) {
+            expected = 0;
+            render();
         }
-        flash(paise, name, "credited to bank account");
     }
 
     private void flash(long paise, String name, String what) {

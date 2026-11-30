@@ -42,17 +42,16 @@ final class BankConfirm {
         if (!Prefs.confirmPop(c) || !firstTime(id)) return;
         vibrate(c);
         QrActivity qr = QrActivity.current;
-        if (qr != null) {                       // customer is looking at the QR screen
-            qr.bankConfirmed(paise, name);
-            return;
-        }
+        if (qr != null) qr.bankConfirmed(paise);   // QR screen open: ready for the next customer
         Intent show = new Intent(c, ConfirmActivity.class)
                 .putExtra("paise", paise)
                 .putExtra("bank", bank)
                 .putExtra("name", name)
                 .putExtra("time", System.currentTimeMillis())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        if (Settings.canDrawOverlays(c)) {
+        // The same full green screen everywhere. With the QR screen open our app is in front,
+        // so Android always allows it; otherwise it needs "Display over other apps".
+        if (qr != null || Settings.canDrawOverlays(c)) {
             try {
                 c.startActivity(show);
                 return;

@@ -74,6 +74,25 @@ hook "-a chat --es pkg com.whatsapp --es text 'RTO Traffic Challan.apk'"
 if prefs | grep -q "APP FILE"; then ok "13. WhatsApp .apk file raises a scam warning"; else bad "13. WhatsApp .apk file raises a scam warning"; fi
 
 say ""
+say "== UPI QR screen shows the full green screen on a bank-confirmed credit"
+adb shell am start -W -n $PKG/.QrActivity > /dev/null
+sleep 2
+adb shell "am broadcast -n $PKG/.TestHook -a sms --es sender VM-SBIUPI --es body 'Dear SBI User, your A/c X1234-credited by Rs.1 on 30Nov26 transfer from SHIVARGHYA DAS Ref No 633012345699 -SBI' --el sent $((T + 13000))" > /dev/null
+sleep 1.5
+if adb shell dumpsys activity activities | grep -q "ConfirmActivity"; then
+  ok "15. Full green screen (✓, amount, name, bank) appears over the UPI QR screen"
+else
+  bad "15. Full green screen did not appear over the UPI QR screen"
+fi
+sleep 4
+if adb shell dumpsys activity activities | grep "mResumedActivity\|topResumedActivity" | grep -q "QrActivity"; then
+  ok "16. After 4 seconds it closes and the UPI QR screen is back"
+else
+  bad "16. UPI QR screen did not come back after the green screen"
+  adb shell dumpsys activity activities | grep -i "resumed" | head -5 | tee -a "$REPORT"
+fi
+
+say ""
 say "== Every screen opens without crashing"
 for cls in QrActivity HistoryActivity BankSmsActivity SafetyActivity PaymentCheckActivity PayActivity; do
   adb shell am start -W -n $PKG/.MainActivity > /dev/null
