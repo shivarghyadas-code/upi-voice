@@ -164,6 +164,8 @@ public class MainActivity extends Activity {
             Prefs.putBool(this, "alarm", on);
             Announcer.get(this).settingsChanged();
         }));
+        root.addView(text("🔊 Auto-loudness is always on: earphones connected, volume blocked by silent/Do Not "
+                + "Disturb, or the voice failing are fixed automatically (see Troubleshoot for what it did).", 13));
         root.addView(toggle("Extra loud & heavy voice (booster for a quiet speaker)", Prefs.boost(this), on -> {
             Prefs.putBool(this, "boost", on);
             Announcer.get(this).settingsChanged();

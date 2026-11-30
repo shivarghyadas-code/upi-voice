@@ -193,10 +193,10 @@ final class Announcer implements TextToSpeech.OnInitListener {
         }
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
             @Override public void onStart(String id) {}
-            @Override public void onDone(String id) { main.post(() -> utteranceEnded(id)); }
-            @Override public void onError(String id) { main.post(() -> utteranceEnded(id)); }
-            @Override public void onError(String id, int code) { main.post(() -> utteranceEnded(id)); }
-            @Override public void onStop(String id, boolean interrupted) { main.post(() -> utteranceEnded(id)); }
+            @Override public void onDone(String id) { main.post(() -> utteranceEnded(id, false)); }
+            @Override public void onError(String id) { main.post(() -> utteranceEnded(id, true)); }
+            @Override public void onError(String id, int code) { main.post(() -> utteranceEnded(id, true)); }
+            @Override public void onStop(String id, boolean interrupted) { main.post(() -> utteranceEnded(id, false)); }
         });
         applySettings();
         ready = true;
@@ -300,13 +300,39 @@ final class Announcer implements TextToSpeech.OnInitListener {
         try { r = tts.speak(text, mode, p, id); } catch (RuntimeException e) { r = TextToSpeech.ERROR; }
         if (r == TextToSpeech.SUCCESS) {
             speaking.add(id);
+            texts.put(id, text);
             return true;
         }
         return false;
     }
 
-    private void utteranceEnded(String id) {
-        if (!speaking.remove(id)) return;          // warm-up, silent gaps etc.
+    /** utterance id → text, so a failed announcement can be retried. */
+    private final HashMap<String, String> texts = new HashMap<>();
+    /** texts already retried once. */
+    private final HashSet<String> retried = new HashSet<>();
+
+    private void utteranceEnded(String id, boolean failed) {
+        if (!speaking.contains(id)) return;        // warm-up, silent gaps etc.
+        String text = texts.remove(id);
+        if (failed && text != null && tts != null && ready) {
+            // AUTO-FIX: the voice didn't play. Retry once in safe mode (no booster, other channel);
+            // if that fails too, sound a loud beep so the payment is never missed.
+            if (retried.add(text)) {
+                boostBroken = true;
+                releaseBoost();
+                boostSession = 0;
+                useAlarmNow = !useAlarmNow;
+                loudEnough(stream());
+                try { tts.setAudioAttributes(attributes()); } catch (RuntimeException ignored) {}
+                Prefs.diag(app, "Voice", null, "auto-fix: voice failed, retried without booster on the "
+                        + (useAlarmNow ? "alarm" : "media") + " channel");
+                speaking.remove(id);
+                if (speakOne(text, TextToSpeech.QUEUE_ADD)) return;
+            }
+            Prefs.diag(app, "Voice", null, "auto-fix: voice could not play — beeped instead");
+            beep();
+        }
+        speaking.remove(id);
         if (speaking.isEmpty() && queue.isEmpty()) {
             main.postDelayed(endAudioRunnable, 300); // let the last syllable finish
             runCallbacks();
@@ -325,7 +351,7 @@ final class Announcer implements TextToSpeech.OnInitListener {
             releaseBoost();
             return;
         }
-        if (boost != null) return;
+        if (boost != null || boostBroken) return;
         try {
             if (boostSession == 0) boostSession = audio.generateAudioSessionId();
             boost = new android.media.audiofx.LoudnessEnhancer(boostSession);
@@ -335,6 +361,18 @@ final class Announcer implements TextToSpeech.OnInitListener {
             releaseBoost();
             boostSession = 0;
         }
+    }
+
+    /** Set when the voice failed with the booster on: stay without it until the app restarts. */
+    private boolean boostBroken;
+
+    /** Last resort when speech can't play: three loud beeps on the alarm channel (+ the app's vibration). */
+    private void beep() {
+        try {
+            final android.media.ToneGenerator tg = new android.media.ToneGenerator(AudioManager.STREAM_ALARM, 100);
+            for (int i = 0; i < 3; i++) main.postDelayed(() -> tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 400), i * 600L);
+            main.postDelayed(tg::release, 2_200);
+        } catch (RuntimeException ignored) {}
     }
 
     private void releaseBoost() {
@@ -356,13 +394,34 @@ final class Announcer implements TextToSpeech.OnInitListener {
 
     // ---------------------------------------------------------------- audio
 
+    /** Channel used for the current announcement (decided automatically in beginAudio). */
+    private boolean useAlarmNow = true;
+
     private int stream() {
-        return Prefs.alarm(app) ? AudioManager.STREAM_ALARM : AudioManager.STREAM_MUSIC;
+        return useAlarmNow ? AudioManager.STREAM_ALARM : AudioManager.STREAM_MUSIC;
+    }
+
+    /** Earphones / Bluetooth connected? Media would go only there; the alarm channel also uses the phone speaker. */
+    private boolean headsetConnected() {
+        try {
+            for (android.media.AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                switch (d.getType()) {
+                    case android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET:
+                    case android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
+                    case android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
+                    case android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO:
+                    case android.media.AudioDeviceInfo.TYPE_USB_HEADSET:
+                        return true;
+                    default:
+                }
+            }
+        } catch (RuntimeException ignored) {}
+        return false;
     }
 
     private AudioAttributes attributes() {
         return new AudioAttributes.Builder()
-                .setUsage(Prefs.alarm(app) ? AudioAttributes.USAGE_ALARM : AudioAttributes.USAGE_MEDIA)
+                .setUsage(useAlarmNow ? AudioAttributes.USAGE_ALARM : AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build();
     }
@@ -375,24 +434,54 @@ final class Announcer implements TextToSpeech.OnInitListener {
         audioActive = true;
         wakeLock.acquire(SPEECH_SAFETY_MS + 5_000);
 
-        int s = stream();
-        int pct = Prefs.volume(app);
-        if (pct > 0) {
-            try {
-                int max = audio.getStreamMaxVolume(s);
-                int target = Math.max(1, Math.round(max * pct / 100f));
-                int cur = audio.getStreamVolume(s);
-                if (cur != target) {
-                    savedStream = s;
-                    savedVolume = cur;
-                    audio.setStreamVolume(s, target, 0);
-                }
-            } catch (RuntimeException ignored) { /* e.g. Do Not Disturb restrictions */ }
+        // AUTO-LOUDNESS: pick the channel, make sure it is loud enough, and switch channel if blocked.
+        boolean headset = headsetConnected();
+        boolean wantAlarm = Prefs.alarm(app) || headset;           // earphones in → still use the speaker
+        if (headset && !Prefs.alarm(app))
+            Prefs.diag(app, "Voice", null, "auto-fix: earphones/Bluetooth connected → played on the phone speaker too");
+        useAlarmNow = wantAlarm;
+        if (!loudEnough(stream())) {
+            useAlarmNow = !useAlarmNow;                            // e.g. alarms muted by Do Not Disturb
+            if (!loudEnough(stream())) useAlarmNow = wantAlarm;    // neither works: keep the chosen one
+            else Prefs.diag(app, "Voice", null, "auto-fix: " + (wantAlarm ? "alarm" : "media")
+                    + " volume blocked → used the " + (useAlarmNow ? "alarm" : "media") + " channel");
+        }
+        if (tts != null) {
+            try { tts.setAudioAttributes(attributes()); } catch (RuntimeException ignored) {}
         }
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                 .setAudioAttributes(attributes())
                 .build();
         try { audio.requestAudioFocus(focus); } catch (RuntimeException ignored) {}
+    }
+
+    /**
+     * Sets the channel to the chosen loudness (or, if "use phone's volume" and the phone is very
+     * quiet, to 70%), unmuting it if needed. Returns false if the phone blocks it.
+     */
+    /** Original volumes / mute states of every channel we changed, restored after speaking. */
+    private final HashMap<Integer, Integer> savedVols = new HashMap<>();
+    private final HashSet<Integer> wasMuted = new HashSet<>();
+
+    private boolean loudEnough(int s) {
+        try {
+            int max = audio.getStreamMaxVolume(s);
+            int cur = audio.getStreamVolume(s);
+            int pct = Prefs.volume(app);
+            int target = pct > 0 ? Math.max(1, Math.round(max * pct / 100f))
+                    : (cur < max * 0.4f ? Math.round(max * 0.7f) : cur);     // auto: too quiet → 70%
+            if (audio.isStreamMute(s)) {
+                audio.adjustStreamVolume(s, AudioManager.ADJUST_UNMUTE, 0);
+                wasMuted.add(s);
+            }
+            if (cur != target) {
+                if (!savedVols.containsKey(s)) savedVols.put(s, cur);
+                audio.setStreamVolume(s, target, 0);
+            }
+            return audio.getStreamVolume(s) >= Math.max(1, Math.min(target, max / 2));
+        } catch (RuntimeException e) {
+            return false;                          // Do Not Disturb / MIUI blocked the change
+        }
     }
 
     private void endAudio() {
@@ -404,10 +493,15 @@ final class Announcer implements TextToSpeech.OnInitListener {
             try { audio.abandonAudioFocusRequest(focus); } catch (RuntimeException ignored) {}
             focus = null;
         }
-        if (savedVolume >= 0) {
-            try { audio.setStreamVolume(savedStream, savedVolume, 0); } catch (RuntimeException ignored) {}
-            savedVolume = -1;
+        for (java.util.Map.Entry<Integer, Integer> e : savedVols.entrySet()) {
+            try { audio.setStreamVolume(e.getKey(), e.getValue(), 0); } catch (RuntimeException ignored) {}
         }
+        savedVols.clear();
+        for (int st : wasMuted) {
+            try { audio.adjustStreamVolume(st, AudioManager.ADJUST_MUTE, 0); } catch (RuntimeException ignored) {}
+        }
+        wasMuted.clear();
+        retried.clear();
         if (wakeLock.isHeld()) wakeLock.release();
     }
 
