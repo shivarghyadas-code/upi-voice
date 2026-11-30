@@ -29,10 +29,10 @@ import java.util.List;
 
 /**
  * "UPI QR" — the customer-facing screen. Shows the QR + UPI ID; the shopkeeper can type the amount
- * so the customer doesn't have to. The moment UPI Voice detects the payment, this screen flashes
- * "✓ ₹X received" (same process, same instant as the voice).
+ * so the customer doesn't have to. When the bank confirms the payment, the full green screen
+ * (✓, amount, name, bank, time) appears on top for 4 seconds (ConfirmActivity), then this comes back.
  */
-public class QrActivity extends Activity implements PaymentBus.Listener {
+public class QrActivity extends Activity {
 
     private static final int REQ_PHOTO = 21;
     private static final int GREEN = 0xFF1B8A5A, ORANGE = 0xFFE65100;
@@ -41,17 +41,13 @@ public class QrActivity extends Activity implements PaymentBus.Listener {
     private int index;
     private long expected;            // amount in paise put into the QR, 0 = any amount
 
-    private TextView tvName, tvVpa, tvAmount, tvStatus, ovIcon, ovAmount, ovText;
+    private TextView tvName, tvVpa, tvAmount, tvStatus;
     private ImageView ivQr;
-    private LinearLayout overlay, content, nav;
+    private LinearLayout content, nav;
     private Button btnAmount, btnClear;
-    private final Runnable hideOverlay = () -> overlay.setVisibility(View.GONE);
-    private static final long FLASH_MS = 4_000;
 
     /** The QR screen while it is on screen (the bank confirmation then appears here, not on top). */
     static QrActivity current;
-    /** amount (paise) → when it was last flashed, so one payment is flashed only once. */
-    private final java.util.HashMap<Long, Long> flashed = new java.util.HashMap<>();
 
     @Override
     protected void onCreate(Bundle state) {
@@ -66,7 +62,6 @@ public class QrActivity extends Activity implements PaymentBus.Listener {
     @Override
     protected void onResume() {
         super.onResume();
-        PaymentBus.add(this);
         current = this;
         Announcer.get(this).warmUp();
         entries = QrStore.load(this);
@@ -77,41 +72,14 @@ public class QrActivity extends Activity implements PaymentBus.Listener {
     @Override
     protected void onPause() {
         super.onPause();
-        PaymentBus.remove(this);
         if (current == this) current = null;
     }
 
     // ------------------------------------------------------------------ payment received
 
-    @Override
-    public void onPayment(long paise, String source) {
-        // With "green ✓ when the bank confirms" on, the full green screen (amount, name, bank, time)
-        // appears once when the bank SMS arrives — not this small flash for the earlier app alert.
-        if (Prefs.confirmPop(this)) return;
-        flashed.put(paise, System.currentTimeMillis());
-        flash(paise, Payer.recall(paise, System.currentTimeMillis()),
-                Sources.SMS.equals(source) ? "credited to bank account" : "received");
-    }
-
     /** Bank SMS confirmed this credit (the full green screen is shown on top): clear the asked amount. */
     void bankConfirmed(long paise) {
         if (expected > 0 && paise == expected) {
-            expected = 0;
-            render();
-        }
-    }
-
-    private void flash(long paise, String name, String what) {
-        boolean ok = expected == 0 || paise == expected;
-        overlay.setBackgroundColor(ok ? GREEN : ORANGE);
-        ovIcon.setText(ok ? "✓" : "!");
-        ovAmount.setText(Speech.formatRupees(paise));
-        String from = name == null || name.isEmpty() ? "" : "from " + name + "\n";
-        ovText.setText(from + (ok ? what : what + "\n(expected " + Speech.formatRupees(expected) + ")"));
-        overlay.setVisibility(View.VISIBLE);
-        overlay.removeCallbacks(hideOverlay);
-        overlay.postDelayed(hideOverlay, FLASH_MS);
-        if (ok && expected > 0) {      // ready for the next customer
             expected = 0;
             render();
         }
@@ -178,19 +146,6 @@ public class QrActivity extends Activity implements PaymentBus.Listener {
 
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
 
-        overlay = new LinearLayout(this);
-        overlay.setOrientation(LinearLayout.VERTICAL);
-        overlay.setGravity(Gravity.CENTER);
-        overlay.setVisibility(View.GONE);
-        overlay.setOnClickListener(v -> overlay.setVisibility(View.GONE));
-        ovIcon = text("✓", 110, Color.WHITE);
-        ovAmount = text("", 64, Color.WHITE);
-        ovAmount.setTypeface(Typeface.DEFAULT_BOLD);
-        ovText = text("", 26, Color.WHITE);
-        overlay.addView(ovIcon);
-        overlay.addView(ovAmount);
-        overlay.addView(ovText);
-        root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
 
         setContentView(root);
     }

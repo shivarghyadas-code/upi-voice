@@ -39,10 +39,11 @@ final class BankConfirm {
      * full-screen pop-up, otherwise (pop-ups not allowed) a full-screen notification.
      */
     static void credited(Context c, long paise, String bank, String name, String id) {
-        if (!Prefs.confirmPop(c) || !firstTime(id)) return;
-        vibrate(c);
+        if (!firstTime(id)) return;
         QrActivity qr = QrActivity.current;
         if (qr != null) qr.bankConfirmed(paise);   // QR screen open: ready for the next customer
+        if (!Prefs.confirmPop(c)) return;
+        vibrate(c);
         Intent show = new Intent(c, ConfirmActivity.class)
                 .putExtra("paise", paise)
                 .putExtra("bank", bank)
