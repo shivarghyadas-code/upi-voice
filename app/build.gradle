@@ -15,8 +15,8 @@ android {
         applicationId 'com.shivarghya.upivoice'
         minSdk 26          // Poco M3 ships Android 10+ (MIUI 12/13)
         targetSdk 34
-        versionCode 27
-        versionName '27.0'
+        versionCode 28
+        versionName '28.0'
     }
 
     signingConfigs {

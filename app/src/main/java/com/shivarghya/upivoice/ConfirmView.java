@@ -19,7 +19,8 @@ final class ConfirmView {
 
     static final int GREEN = 0xFF1B8A5A;
 
-    static View build(Context c, long paise, String name, String bank, long time, Runnable onTap) {
+    /** {@code via}: "bank SMS · SBIUPI", "Google Pay", … */
+    static View build(Context c, long paise, String name, String via, long time, Runnable onTap) {
         float d = c.getResources().getDisplayMetrics().density;
         LinearLayout root = new LinearLayout(c);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -43,7 +44,7 @@ final class ConfirmView {
         if (name != null && !name.isEmpty()) root.addView(text(c, "from " + name, 28, true));
         root.addView(text(c, "Credited to bank account", 24, true));
         root.addView(text(c, "টাকা অ্যাকাউন্টে জমা হয়েছে", 22, false));
-        TextView detail = text(c, "Confirmed by bank SMS" + (bank == null || bank.isEmpty() ? "" : " · " + bank)
+        TextView detail = text(c, "Confirmed by " + (via == null || via.isEmpty() ? "payment alert" : via)
                 + " · " + new SimpleDateFormat("h:mm a", Locale.ENGLISH).format(new Date(time)), 16, false);
         detail.setPadding(0, side / 8, 0, 0);
         root.addView(detail);

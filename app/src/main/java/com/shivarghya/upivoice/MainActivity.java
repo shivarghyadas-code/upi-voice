@@ -171,10 +171,10 @@ public class MainActivity extends Activity {
             Announcer.get(this).settingsChanged();
         }));
         root.addView(toggle("Say it twice", Prefs.repeat(this), on -> Prefs.putBool(this, "repeat", on)));
-        root.addView(toggle("Vibrate + green ✓ when the bank confirms money", Prefs.confirmPop(this),
+        root.addView(toggle("Vibrate + green ✓ for every payment received", Prefs.confirmPop(this),
                 on -> Prefs.putBool(this, "confirm_pop", on)));
         root.addView(button("▶  Test green ✓", v -> {
-            BankConfirm.credited(this, 50000, "TEST", "Rahul Kumar", "test:" + System.currentTimeMillis());
+            BankConfirm.credited(this, 50000, "bank SMS · TEST", "Rahul Kumar", "test:" + System.currentTimeMillis());
             root.postDelayed(this::refresh, 500);
         }));
 

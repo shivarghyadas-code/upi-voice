@@ -51,7 +51,7 @@ final class SmsHandler {
             Payer.remember(paise, who, now);
             if (Prefs.enabled(c)) {
                 boolean spoken = Announcer.get(c).offer(Sources.SMS, paise, onDone, "sms:" + sentTs + ":" + paise,
-                        PayerNames.smsForMatching(c, smsName));
+                        PayerNames.smsForMatching(c, smsName), "bank SMS · " + norm);
                 e.status = spoken ? "ANNOUNCED" : "DUPLICATE";
                 Prefs.diag(c, "SMS " + norm + " (" + via + ")", body, spoken ? "ANNOUNCED " + Speech.formatRupees(paise)
                         : "duplicate of " + Speech.formatRupees(paise) + " already spoken");
@@ -59,8 +59,6 @@ final class SmsHandler {
                 e.status = "OFF";
                 if (onDone != null) onDone.run();
             }
-            // The bank itself confirmed it: vibrate + green ✓ once (after the QR screen's own flash, if any).
-            BankConfirm.credited(c, paise, norm, who, id);
         } else {
             e.status = "CREDIT".equals(kind) ? "TAUGHT_NOT" : kind;   // CREDIT here = user taught "not received"
             Prefs.diag(c, "SMS " + norm + " (" + via + ")", body, "not an incoming payment");

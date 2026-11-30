@@ -117,13 +117,22 @@ final class Announcer implements TextToSpeech.OnInitListener {
 
     /** {@code name}: the payer's name / UPI ID as written in THIS report (null if unknown). */
     boolean offer(String source, long paise, Runnable onDone, String key, String name) {
+        return offer(source, paise, onDone, key, name, null);
+    }
+
+    /** {@code via}: where it was confirmed, e.g. "bank SMS · SBIUPI" (null = the app's name). */
+    boolean offer(String source, long paise, Runnable onDone, String key, String name, String via) {
         if (onDone != null) addCallback(onDone);
         if (!isNew(source, paise, name)) {
             if (queue.isEmpty() && speaking.isEmpty()) runCallbacks();
             return false;
         }
         enqueue(paise);                       // speak first …
-        PaymentBus.post(paise, source);       // … show it on the QR screen at the same instant …
+        PaymentBus.post(paise, source);       // … tell the QR screen at the same instant …
+        // … and show the green ✓ + vibrate, once per payment, whichever report came first.
+        long now = System.currentTimeMillis();
+        BankConfirm.credited(app, paise, via != null ? via : Sources.label(app, source),
+                Payer.recall(paise, now), key != null ? key : source + ":" + now);
         History.add(app, System.currentTimeMillis(), paise, Sources.label(app, source), key);   // … record after
         return true;
     }

@@ -167,8 +167,8 @@ final class BankConfirm {
                 .setSmallIcon(android.R.drawable.checkbox_on_background)
                 .setColor(0xFF1B8A5A)
                 .setContentTitle("✅ " + amt + " credited")
-                .setContentText((name == null ? "" : "from " + name + " · ") + "confirmed by bank SMS"
-                        + (bank == null || bank.isEmpty() ? "" : " · " + bank))
+                .setContentText((name == null ? "" : "from " + name + " · ") + "confirmed by "
+                        + (bank == null || bank.isEmpty() ? "payment alert" : bank))
                 .setCategory(Notification.CATEGORY_STATUS)
                 .setAutoCancel(true)
                 .setTimeoutAfter(15_000L)

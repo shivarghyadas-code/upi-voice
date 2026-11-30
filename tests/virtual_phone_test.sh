@@ -108,6 +108,21 @@ HOW=$(adb logcat -d -s UPIVoiceConfirm:I | grep -o "shown.*" | head -1)
 if [ -n "$HOW" ]; then ok "17. Green screen with another app open — $HOW"; else bad "17. No green screen with another app open"; fi
 
 say ""
+say "== Green screen for a Google Pay alert (no bank SMS) and only ONCE per payment"
+adb shell am start -W -a android.settings.SETTINGS > /dev/null
+sleep 2
+adb logcat -c
+adb shell "am broadcast -n $PKG/.TestHook -a alert --es pkg $GPAY --es text 'Shivarghya Das
+Paid you ₹3' --el when $((T + 15000))" > /dev/null
+sleep 2
+N=$(adb logcat -d -s UPIVoiceConfirm:I | grep -c "shown")
+if [ "$N" -ge 1 ]; then ok "18. Google Pay alert alone shows the green screen"; else bad "18. Google Pay alert alone did not show the green screen"; fi
+adb shell "am broadcast -n $PKG/.TestHook -a sms --es sender VM-SBIUPI --es body 'Dear SBI User, your A/c X1234-credited by Rs.3 on 30Nov26 transfer from SHIVARGHYA DAS Ref No 633012345701 -SBI' --el sent $((T + 16000))" > /dev/null
+sleep 2
+N=$(adb logcat -d -s UPIVoiceConfirm:I | grep -c "shown")
+if [ "$N" = "1" ]; then ok "19. Its bank SMS does not show a second green screen (shown once)"; else bad "19. Green screen shown $N times for one payment"; fi
+
+say ""
 say "== Every screen opens without crashing"
 for cls in QrActivity HistoryActivity BankSmsActivity SafetyActivity PaymentCheckActivity PayActivity; do
   adb shell am start -W -n $PKG/.MainActivity > /dev/null
