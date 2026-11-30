@@ -77,9 +77,12 @@ say ""
 say "== UPI QR screen shows the full green screen on a bank-confirmed credit"
 adb shell am start -W -n $PKG/.QrActivity > /dev/null
 sleep 2
+adb logcat -c
+# (the test command waits until the voice finishes, so check Android's log of opened screens
+#  instead of looking at the screen at one moment)
 adb shell "am broadcast -n $PKG/.TestHook -a sms --es sender VM-SBIUPI --es body 'Dear SBI User, your A/c X1234-credited by Rs.1 on 30Nov26 transfer from SHIVARGHYA DAS Ref No 633012345699 -SBI' --el sent $((T + 13000))" > /dev/null
-sleep 1.5
-if adb shell dumpsys activity activities | grep -q "ConfirmActivity"; then
+sleep 2
+if adb logcat -d | grep -q "START.*$PKG/.ConfirmActivity"; then
   ok "15. Full green screen (✓, amount, name, bank) appears over the UPI QR screen"
 else
   bad "15. Full green screen did not appear over the UPI QR screen"
