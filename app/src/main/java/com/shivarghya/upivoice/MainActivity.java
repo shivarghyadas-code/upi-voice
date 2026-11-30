@@ -164,6 +164,10 @@ public class MainActivity extends Activity {
             Prefs.putBool(this, "alarm", on);
             Announcer.get(this).settingsChanged();
         }));
+        root.addView(toggle("Extra loud & heavy voice (booster for a quiet speaker)", Prefs.boost(this), on -> {
+            Prefs.putBool(this, "boost", on);
+            Announcer.get(this).settingsChanged();
+        }));
         root.addView(toggle("Say it twice", Prefs.repeat(this), on -> Prefs.putBool(this, "repeat", on)));
         root.addView(toggle("Vibrate + green ✓ when the bank confirms money", Prefs.confirmPop(this),
                 on -> Prefs.putBool(this, "confirm_pop", on)));

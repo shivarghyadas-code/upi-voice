@@ -228,7 +228,10 @@ final class Announcer implements TextToSpeech.OnInitListener {
         speakLang = eff;
         Prefs.putBool(app, "lang_ok", eff.equals(want));
         tts.setAudioAttributes(attributes());
-        tts.setSpeechRate(1.0f);
+        boolean heavy = Prefs.boost(app);
+        tts.setSpeechRate(heavy ? 0.9f : 1.0f);     // a little slower = clearer on a small speaker
+        tts.setPitch(heavy ? 0.85f : 1.0f);         // a little deeper = "heavier", carries better
+        setUpBoost(heavy);
     }
 
     /** Pick the best installed (no-internet) voice for this language. Returns false if there is none. */
@@ -292,6 +295,7 @@ final class Announcer implements TextToSpeech.OnInitListener {
         Bundle p = new Bundle();
         p.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f);
         p.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, stream());
+        if (boostSession != 0) p.putInt(TextToSpeech.Engine.KEY_PARAM_SESSION_ID, boostSession);
         int r;
         try { r = tts.speak(text, mode, p, id); } catch (RuntimeException e) { r = TextToSpeech.ERROR; }
         if (r == TextToSpeech.SUCCESS) {
@@ -309,7 +313,39 @@ final class Announcer implements TextToSpeech.OnInitListener {
         }
     }
 
+    // ---------------------------------------------------------------- extra loudness
+
+    /** Audio session the voice plays in, with Android's LoudnessEnhancer on it (louder than max volume). */
+    private int boostSession;
+    private android.media.audiofx.LoudnessEnhancer boost;
+    private static final int BOOST_MB = 900;    // +9 dB ≈ 2.8× louder; more would distort small speakers
+
+    private void setUpBoost(boolean on) {
+        if (!on) {
+            releaseBoost();
+            return;
+        }
+        if (boost != null) return;
+        try {
+            if (boostSession == 0) boostSession = audio.generateAudioSessionId();
+            boost = new android.media.audiofx.LoudnessEnhancer(boostSession);
+            boost.setTargetGain(BOOST_MB);
+            boost.setEnabled(true);
+        } catch (RuntimeException e) {           // effect not available on this phone: normal volume
+            releaseBoost();
+            boostSession = 0;
+        }
+    }
+
+    private void releaseBoost() {
+        if (boost != null) {
+            try { boost.release(); } catch (RuntimeException ignored) {}
+            boost = null;
+        }
+    }
+
     private void killTts() {
+        releaseBoost();
         if (tts != null) {
             try { tts.shutdown(); } catch (RuntimeException ignored) {}
         }

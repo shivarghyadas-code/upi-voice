@@ -19,7 +19,9 @@ final class Prefs {
     /** "bn", "hi" or "en" */
     static String lang(Context c) { return sp(c).getString("lang", "bn"); }
     /** 0 = don't touch phone volume, else 1..100 % of max during the announcement */
-    static int volume(Context c) { return sp(c).getInt("volume", 85); }
+    static int volume(Context c) { return sp(c).getInt("volume", 100); }
+    /** Extra-loud, deeper voice (audio booster) for phones with a quiet speaker. */
+    static boolean boost(Context c) { return sp(c).getBoolean("boost", true); }
     /** true = play on the alarm channel, so it's heard even when the phone is on silent */
     static boolean alarm(Context c) { return sp(c).getBoolean("alarm", true); }
     static boolean repeat(Context c) { return sp(c).getBoolean("repeat", false); }

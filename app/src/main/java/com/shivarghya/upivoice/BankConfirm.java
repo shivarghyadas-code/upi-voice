@@ -21,8 +21,9 @@ final class BankConfirm {
     private BankConfirm() {}
 
     private static final String CHANNEL = "bank_confirmed";
-    /** Two short buzzes and one long: easy to tell apart from calls and messages. */
-    private static final long[] PATTERN = {0, 300, 120, 300, 120, 700};
+    /** Two strong buzzes and one long, at full strength: easy to feel in a pocket, unlike calls/messages. */
+    private static final long[] PATTERN = {0, 450, 150, 450, 150, 1000};
+    private static final int[] STRENGTH = {0, 255, 0, 255, 0, 255};
 
     /** SMS ids already confirmed — the green ✓ appears exactly once per credit. */
     private static final java.util.LinkedHashSet<String> shown = new java.util.LinkedHashSet<>();
@@ -68,7 +69,7 @@ final class BankConfirm {
             AudioAttributes aa = new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ALARM)                // vibrates even on silent
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
-            v.vibrate(VibrationEffect.createWaveform(PATTERN, -1), aa);
+            v.vibrate(VibrationEffect.createWaveform(PATTERN, STRENGTH, -1), aa);
         } catch (RuntimeException ignored) {}
     }
 
