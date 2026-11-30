@@ -44,8 +44,11 @@ final class SmsHandler {
         e.paise = paise > 0 ? paise : Math.max(0, CreditParser.amountOnly(body));
 
         if (paise > 0) {
-            // The bank itself confirmed it: vibrate + full-screen green ✓ (once per SMS).
-            BankConfirm.credited(c, paise, norm);
+            long now = System.currentTimeMillis();
+            String who = Payer.from(body);                       // "from RAHUL KUMAR" or a UPI ID
+            String fromAlert = Payer.recall(paise, now);         // full name from GPay/PhonePe alert
+            if (who == null || (who.contains("@") && fromAlert != null)) who = fromAlert;
+            Payer.remember(paise, who, now);
             if (Prefs.enabled(c)) {
                 boolean spoken = Announcer.get(c).offer(Sources.SMS, paise, onDone, "sms:" + sentTs + ":" + paise);
                 e.status = spoken ? "ANNOUNCED" : "DUPLICATE";
@@ -55,6 +58,8 @@ final class SmsHandler {
                 e.status = "OFF";
                 if (onDone != null) onDone.run();
             }
+            // The bank itself confirmed it: vibrate + green ✓ once (after the QR screen's own flash, if any).
+            BankConfirm.credited(c, paise, norm, who, id);
         } else {
             e.status = "CREDIT".equals(kind) ? "TAUGHT_NOT" : kind;   // CREDIT here = user taught "not received"
             Prefs.diag(c, "SMS " + norm + " (" + via + ")", body, "not an incoming payment");

@@ -166,7 +166,7 @@ public class MainActivity extends Activity {
         root.addView(toggle("Vibrate + green ✓ when the bank confirms money", Prefs.confirmPop(this),
                 on -> Prefs.putBool(this, "confirm_pop", on)));
         root.addView(button("▶  Test green ✓", v -> {
-            BankConfirm.credited(this, 50000, "TEST");
+            BankConfirm.credited(this, 50000, "TEST", "Rahul Kumar", "test:" + System.currentTimeMillis());
             root.postDelayed(this::refresh, 500);
         }));
 

@@ -97,6 +97,7 @@ public class PaymentListenerService extends NotificationListenerService {
         long paise = Decide.credit(this, pkg, text);
         String label = Sources.label(this, source);
         if (paise > 0) {
+            Payer.remember(paise, Payer.from(text), System.currentTimeMillis());   // name for the green ✓
             boolean spoken = Announcer.get(this).offer(source, paise, null, "n:" + key);
             Prefs.diag(this, label, text, spoken ? "ANNOUNCED " + Speech.formatRupees(paise)
                     : "duplicate of " + Speech.formatRupees(paise) + " already spoken");

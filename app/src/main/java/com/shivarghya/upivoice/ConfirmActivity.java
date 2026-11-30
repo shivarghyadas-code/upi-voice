@@ -23,10 +23,10 @@ import java.util.Locale;
 public class ConfirmActivity extends Activity {
 
     private static final int GREEN = 0xFF1B8A5A;
-    private static final long SHOW_MS = 8_000;
+    private static final long SHOW_MS = 4_000;
 
     private final Handler h = new Handler(Looper.getMainLooper());
-    private TextView amount, detail;
+    private TextView amount, who, detail;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -63,7 +63,9 @@ public class ConfirmActivity extends Activity {
         amount = text(60, true);
         amount.setPadding(0, side / 6, 0, 0);
         root.addView(amount);
-        root.addView(text(26, true, "Credited to bank account"));
+        who = text(28, true);
+        root.addView(who);
+        root.addView(text(24, true, "Credited to bank account"));
         root.addView(text(22, false, "টাকা অ্যাকাউন্টে জমা হয়েছে"));
         detail = text(16, false);
         detail.setPadding(0, side / 8, 0, 0);
@@ -88,6 +90,9 @@ public class ConfirmActivity extends Activity {
         String bank = i.getStringExtra("bank");
         long time = i.getLongExtra("time", System.currentTimeMillis());
         amount.setText(Speech.formatRupees(paise));
+        String name = i.getStringExtra("name");
+        who.setText(name == null || name.isEmpty() ? "" : "from " + name);
+        who.setVisibility(name == null || name.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE);
         detail.setText("Confirmed by bank SMS" + (bank == null || bank.isEmpty() ? "" : " · " + bank)
                 + " · " + new SimpleDateFormat("h:mm a", Locale.ENGLISH).format(new Date(time)));
         h.removeCallbacksAndMessages(null);

@@ -46,6 +46,12 @@ public class QrActivity extends Activity implements PaymentBus.Listener {
     private LinearLayout overlay, content, nav;
     private Button btnAmount, btnClear;
     private final Runnable hideOverlay = () -> overlay.setVisibility(View.GONE);
+    private static final long FLASH_MS = 4_000;
+
+    /** The QR screen while it is on screen (the bank confirmation then appears here, not on top). */
+    static QrActivity current;
+    /** amount (paise) → when it was last flashed, so one payment is flashed only once. */
+    private final java.util.HashMap<Long, Long> flashed = new java.util.HashMap<>();
 
     @Override
     protected void onCreate(Bundle state) {
@@ -61,6 +67,7 @@ public class QrActivity extends Activity implements PaymentBus.Listener {
     protected void onResume() {
         super.onResume();
         PaymentBus.add(this);
+        current = this;
         Announcer.get(this).warmUp();
         entries = QrStore.load(this);
         index = Math.max(0, Math.min(Prefs.sp(this).getInt("qr_index", 0), entries.size() - 1));
@@ -71,20 +78,38 @@ public class QrActivity extends Activity implements PaymentBus.Listener {
     protected void onPause() {
         super.onPause();
         PaymentBus.remove(this);
+        if (current == this) current = null;
     }
 
     // ------------------------------------------------------------------ payment received
 
     @Override
     public void onPayment(long paise, String source) {
+        flashed.put(paise, System.currentTimeMillis());
+        flash(paise, Payer.recall(paise, System.currentTimeMillis()),
+                Sources.SMS.equals(source) ? "credited to bank account" : "received");
+    }
+
+    /** Bank SMS confirmed this credit. If it was already flashed (from the UPI-app alert), don't flash again. */
+    void bankConfirmed(long paise, String name) {
+        Long t = flashed.get(paise);
+        if (t != null && System.currentTimeMillis() - t < 10 * 60_000L) {
+            flashed.remove(paise);              // this payment is done; a new one of the same amount will flash
+            return;
+        }
+        flash(paise, name, "credited to bank account");
+    }
+
+    private void flash(long paise, String name, String what) {
         boolean ok = expected == 0 || paise == expected;
         overlay.setBackgroundColor(ok ? GREEN : ORANGE);
         ovIcon.setText(ok ? "✓" : "!");
         ovAmount.setText(Speech.formatRupees(paise));
-        ovText.setText(ok ? "received" : "received\n(expected " + Speech.formatRupees(expected) + ")");
+        String from = name == null || name.isEmpty() ? "" : "from " + name + "\n";
+        ovText.setText(from + (ok ? what : what + "\n(expected " + Speech.formatRupees(expected) + ")"));
         overlay.setVisibility(View.VISIBLE);
         overlay.removeCallbacks(hideOverlay);
-        overlay.postDelayed(hideOverlay, 6000);
+        overlay.postDelayed(hideOverlay, FLASH_MS);
         if (ok && expected > 0) {      // ready for the next customer
             expected = 0;
             render();
@@ -160,7 +185,7 @@ public class QrActivity extends Activity implements PaymentBus.Listener {
         ovIcon = text("✓", 110, Color.WHITE);
         ovAmount = text("", 64, Color.WHITE);
         ovAmount.setTypeface(Typeface.DEFAULT_BOLD);
-        ovText = text("", 30, Color.WHITE);
+        ovText = text("", 26, Color.WHITE);
         overlay.addView(ovIcon);
         overlay.addView(ovAmount);
         overlay.addView(ovText);
