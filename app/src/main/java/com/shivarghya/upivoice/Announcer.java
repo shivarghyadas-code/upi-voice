@@ -70,9 +70,6 @@ final class Announcer implements TextToSpeech.OnInitListener {
     private final HashSet<String> speaking = new HashSet<>();
     private final ArrayList<Runnable> doneCallbacks = new ArrayList<>();
 
-    // de-duplication: per source, the recent (time, paise) events; plus what we already announced
-    private final HashMap<String, ArrayDeque<long[]>> sourceEvents = new HashMap<>();
-    private final ArrayDeque<long[]> announced = new ArrayDeque<>();
 
     private boolean audioActive;
     private AudioFocusRequest focus;
@@ -115,8 +112,13 @@ final class Announcer implements TextToSpeech.OnInitListener {
     /** A payment was detected by {@code source}. {@code onDone} (may be null) runs when speech ends. */
     /** @return true if announced, false if it was a duplicate of a payment already spoken. */
     boolean offer(String source, long paise, Runnable onDone, String key) {
+        return offer(source, paise, onDone, key, null);
+    }
+
+    /** {@code name}: the payer's name / UPI ID as written in THIS report (null if unknown). */
+    boolean offer(String source, long paise, Runnable onDone, String key, String name) {
         if (onDone != null) addCallback(onDone);
-        if (!isNew(source, paise)) {
+        if (!isNew(source, paise, name)) {
             if (queue.isEmpty() && speaking.isEmpty()) runCallbacks();
             return false;
         }
@@ -143,63 +145,18 @@ final class Announcer implements TextToSpeech.OnInitListener {
 
     // ---------------------------------------------------------------- de-duplication
 
-    /**
-     * The UPI app notification and the bank SMS describe the SAME payment, so we count:
-     * announce only if this source has now reported this amount more times (in the window)
-     * than we have announced it. Two genuine ₹10 payments are still both spoken.
-     */
-    private boolean isNew(String source, long paise) {
+    /** Same payment from the UPI-app alert and the bank SMS → spoken once; every real payment → spoken. */
+    private final PaymentMatcher matcher = new PaymentMatcher();
+
+    private boolean isNew(String source, long paise, String name) {
         long now = System.currentTimeMillis();     // wall clock: survives app restarts
-        prune(announced, now);
-        for (ArrayDeque<long[]> d : sourceEvents.values()) prune(d, now);
-        ArrayDeque<long[]> ev = sourceEvents.get(source);
-        if (ev == null) {
-            ev = new ArrayDeque<>();
-            sourceEvents.put(source, ev);
-        }
-        ev.add(new long[]{now, paise});
-        boolean fresh = count(ev, paise) > count(announced, paise);
-        if (fresh) announced.add(new long[]{now, paise});
-        saveDedupe();
+        boolean fresh = matcher.isNew(source, paise, name, now);
+        Prefs.putString(app, "dedupe2", matcher.save());
         return fresh;
     }
 
-    /** Persist the de-duplication record, so a late alert after MIUI restarts the app isn't repeated. */
-    private void saveDedupe() {
-        StringBuilder sb = new StringBuilder();
-        for (long[] e : announced) sb.append("#ann|").append(e[0]).append('|').append(e[1]).append('\n');
-        for (java.util.Map.Entry<String, ArrayDeque<long[]>> m : sourceEvents.entrySet())
-            for (long[] e : m.getValue()) sb.append(m.getKey()).append('|').append(e[0]).append('|').append(e[1]).append('\n');
-        Prefs.putString(app, "dedupe", sb.toString());
-    }
-
     private void loadDedupe() {
-        long now = System.currentTimeMillis();
-        for (String line : Prefs.sp(app).getString("dedupe", "").split("\n")) {
-            String[] p = line.split("\\|");
-            if (p.length != 3) continue;
-            try {
-                long t = Long.parseLong(p[1]), paise = Long.parseLong(p[2]);
-                if (now - t > DEDUPE_WINDOW_MS) continue;
-                if ("#ann".equals(p[0])) announced.add(new long[]{t, paise});
-                else {
-                    ArrayDeque<long[]> d = sourceEvents.get(p[0]);
-                    if (d == null) { d = new ArrayDeque<>(); sourceEvents.put(p[0], d); }
-                    d.add(new long[]{t, paise});
-                }
-            } catch (NumberFormatException ignored) {}
-        }
-    }
-
-    private static void prune(ArrayDeque<long[]> d, long now) {
-        Iterator<long[]> it = d.iterator();
-        while (it.hasNext()) if (now - it.next()[0] > DEDUPE_WINDOW_MS) it.remove();
-    }
-
-    private static int count(ArrayDeque<long[]> d, long paise) {
-        int n = 0;
-        for (long[] e : d) if (e[1] == paise) n++;
-        return n;
+        matcher.load(Prefs.sp(app).getString("dedupe2", ""), System.currentTimeMillis());
     }
 
     // ---------------------------------------------------------------- TTS lifecycle

@@ -45,12 +45,13 @@ final class SmsHandler {
 
         if (paise > 0) {
             long now = System.currentTimeMillis();
-            String who = Payer.from(body);                       // "from RAHUL KUMAR" or a UPI ID
+            String smsName = Payer.from(body);                   // "from RAHUL KUMAR" or a UPI ID
+            String who = smsName;
             String fromAlert = Payer.recall(paise, now);         // full name from GPay/PhonePe alert
             if (who == null || (who.contains("@") && fromAlert != null)) who = fromAlert;
             Payer.remember(paise, who, now);
             if (Prefs.enabled(c)) {
-                boolean spoken = Announcer.get(c).offer(Sources.SMS, paise, onDone, "sms:" + sentTs + ":" + paise);
+                boolean spoken = Announcer.get(c).offer(Sources.SMS, paise, onDone, "sms:" + sentTs + ":" + paise, smsName);
                 e.status = spoken ? "ANNOUNCED" : "DUPLICATE";
                 Prefs.diag(c, "SMS " + norm + " (" + via + ")", body, spoken ? "ANNOUNCED " + Speech.formatRupees(paise)
                         : "duplicate of " + Speech.formatRupees(paise) + " already spoken");

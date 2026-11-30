@@ -91,14 +91,16 @@ public class PaymentListenerService extends NotificationListenerService {
 
         String text = Sources.text(n);
         if (text.isEmpty()) return;
-        String key = sbn.getKey() + '|' + text.hashCode();
+        // Same person paying the same amount again can give an IDENTICAL alert text, so include the
+        // time the app stamped on the notification: a re-shown old alert keeps it, a new payment doesn't.
+        String key = sbn.getKey() + '|' + n.when + '|' + text.hashCode();
         if (alreadySeen(key)) return;
 
         long paise = Decide.credit(this, pkg, text);
         String label = Sources.label(this, source);
         if (paise > 0) {
             Payer.remember(paise, Payer.from(text), System.currentTimeMillis());   // name for the green ✓
-            boolean spoken = Announcer.get(this).offer(source, paise, null, "n:" + key);
+            boolean spoken = Announcer.get(this).offer(source, paise, null, "n:" + key, Payer.from(text));
             Prefs.diag(this, label, text, spoken ? "ANNOUNCED " + Speech.formatRupees(paise)
                     : "duplicate of " + Speech.formatRupees(paise) + " already spoken");
         } else {
